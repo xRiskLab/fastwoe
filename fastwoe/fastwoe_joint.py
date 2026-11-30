@@ -208,7 +208,7 @@ class JointWoe(_BinnedMixin, ClassifierMixin, TransformerMixin, BaseEstimator):
         self.feature_names_in_ = np.array(features, dtype=object)
         self.n_features_in_ = len(features)
         self.classes_ = np.array([0, 1])
-        self._fit_binner(raw, target)
+        self._fit_binner(raw, target, None if sample_weight is None else weight)
         binned = self._bins(raw, features)
         frame = binned.astype(object).where(binned.notna(), MISSING)
         self._set_levels(binned, frame, features)

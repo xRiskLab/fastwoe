@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 import warnings
-from typing import Any, Protocol, Union, runtime_checkable
+from typing import Any, Optional, Protocol, Union, runtime_checkable
 
 import numpy as np
 import pandas as pd
@@ -69,10 +69,17 @@ class _BinnedMixin:
         frame.columns = [str(c) for c in frame.columns]
         return frame
 
-    def _fit_binner(self, raw: pd.DataFrame, target: np.ndarray) -> None:
-        """Fit the default FastWoe, or a clone of the given binner."""
+    def _fit_binner(
+        self, raw: pd.DataFrame, target: np.ndarray, sample_weight: Optional[np.ndarray] = None
+    ) -> None:
+        """Fit the default FastWoe, or a clone of the given binner.
+
+        sample_weight reaches the default FastWoe only; a custom binner is fitted on X and y.
+        """
         if self.binner is None:
-            self.binner_ = FastWoe(**(self.binning_kwargs or {})).fit(raw, target)
+            self.binner_ = FastWoe(**(self.binning_kwargs or {})).fit(
+                raw, target, sample_weight=sample_weight
+            )
             return
         try:
             binner = clone(self.binner)
