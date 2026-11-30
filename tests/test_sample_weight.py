@@ -83,3 +83,52 @@ def test_joint_woe_bins_with_the_weights():
     assert weighted.binner_.binning_info_["x"]["bin_edges"] == pytest.approx(
         doubled.binner_.binning_info_["x"]["bin_edges"]
     )
+
+
+def test_fit_transform_uses_the_weights():
+    X, y = data()
+    w = np.where(np.arange(len(y)) % 3 == 0, 2.0, 1.0)
+    np.testing.assert_allclose(
+        FastWoe(binning_method="tree", warn_on_numerical=False).fit_transform(
+            X, y, sample_weight=w
+        ),
+        fit(X, y, w).transform(X),
+    )
+
+
+def test_weights_on_one_class_only_are_rejected():
+    X, y = data(500)
+    with pytest.raises(ValueError, match="both events and non-events"):
+        fit(X, y, y.astype(float))
+
+
+def test_zero_weight_bin_fits_with_infinite_se():
+    X, y = data(2000)
+    w = np.where(X.a == "s", 0.0, 1.0)
+    m = fit(X[["a"]], y, w)
+    row = m.get_mapping("a").set_index("category").loc["s"]
+    assert row["weight"] == 0 and np.isinf(row["woe_se"])
+    assert np.isfinite(m.feature_stats_["a"]["iv"])
+
+
+def test_smooth_auto_and_custom_tree_without_weights_are_rejected():
+    X, y = data(500)
+    w = np.ones(len(y))
+    with pytest.raises(ValueError, match="smooth"):
+        FastWoe(encoder_kwargs={"smooth": "auto"}).fit(X, y, sample_weight=w)
+
+    class NoWeightTree:
+        def __init__(self):
+            from sklearn.tree import DecisionTreeClassifier
+
+            self._t = DecisionTreeClassifier(max_depth=2)
+
+        def fit(self, X, y):
+            self._t.fit(X, y)
+            self.tree_ = self._t.tree_
+            return self
+
+    with pytest.raises(ValueError, match="sample_weight"):
+        FastWoe(binning_method="tree", tree_estimator=NoWeightTree(), warn_on_numerical=False).fit(
+            X, y, sample_weight=w
+        )

@@ -13,6 +13,7 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import KBinsDiscretizer, TargetEncoder
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+from sklearn.utils.validation import has_fit_parameter
 
 from .fastwoe_conditional import ConditionalWoeMixin
 from .fastwoe_multiclass import MulticlassWoeMixin
@@ -500,14 +501,13 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
         """Weighted event rate per category, in the encoder's order.
 
         (sum w y + smooth * prior) / (sum w + smooth), the TargetEncoder formula with
-        weights in place of counts; smooth="auto" falls back to no smoothing.
+        weights in place of counts; fit() rejects smooth="auto" for weighted fits.
         """
         w = weight
         frame = pd.DataFrame({"c": binned.to_numpy(), "wy": (w * y).to_numpy(), "w": w.to_numpy()})
         sums = frame.groupby("c", dropna=False)[["wy", "w"]].sum()
         sums = sums.reindex(categories)
-        smooth = self.encoder_kwargs.get("smooth", 0.0)
-        smooth = float(smooth) if isinstance(smooth, (int, float)) else 0.0
+        smooth = float(self.encoder_kwargs.get("smooth", 0.0))
         rates = ((sums["wy"] + smooth * prior) / (sums["w"] + smooth)).to_numpy(dtype=float)
         return np.where(np.isfinite(rates), rates, prior)
 
@@ -592,6 +592,8 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
             Standard error of the WOE value.
         """
         n = good_count + bad_count
+        if n <= 0:  # a bin with no (effective) rows, e.g. all weights zero
+            return float("inf")
 
         if good_count <= 0 or bad_count <= 0:
             p = 3.0 / n if bad_count <= 0 else 1.0 - (3.0 / n)
@@ -718,7 +720,7 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
 
         return (lower_bound, upper_bound)
 
-    def _calculate_feature_stats(self, col, X, y, mapping_df):
+    def _calculate_feature_stats(self, col, X, y, mapping_df, weight=None):
         # sourcery skip: extract-method, inline-immediately-returned-variable
         """Calculate comprehensive statistics for a feature."""
         # Basic counts
@@ -732,7 +734,6 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
             total_bad = mapping_df["bad_count"].sum()
 
         total_good = total_obs - total_bad
-        weight = getattr(self, "_fit_weight", None)
         if weight is not None:
             total_bad = float((weight * y).sum())
             total_good = float(weight.sum()) - total_bad
@@ -815,13 +816,17 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
             Non-negative row weights. A row with target t and weight w counts
             as w * t of an event and w * (1 - t) of a non-event, so a share
             target such as shortfall (unpaid / due) weighted by the amount due
-            gives WOE in money: ln(share of paid amount / share of unpaid
-            amount) per bin, against the weighted prior. Tree binning uses the
-            weights; kbins and faiss_kmeans bin by rows. Standard errors, IV
-            inference and the WOE confidence intervals use Kish's effective
-            number of rows per bin, (sum w)^2 / sum w^2, and Gini is weighted;
-            the Somers' D standard error is not available for weighted fits.
-            Not supported for multiclass targets or ``conditional=True``.
+            gives WOE in money: ln(share of unpaid amount / share of paid
+            amount) per bin, positive where more money goes unpaid. Tree
+            binning uses the weights (its min_samples_* limits still count
+            rows); kbins and faiss_kmeans bin by rows. In the mapping,
+            ``weight`` is each bin's total weight and ``good_count`` /
+            ``bad_count`` are fractional effective counts from Kish's effective
+            rows per bin, (sum w)^2 / sum w^2, which the standard errors, IV
+            inference and WOE intervals use. Gini is weighted; the Somers' D
+            standard error is NaN for weighted fits. Needs a numeric encoder
+            ``smooth``. Not supported for multiclass targets,
+            ``conditional=True`` or ``finetune()``.
 
         Returns:
         -------
@@ -832,6 +837,10 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
         X = self._ensure_dataframe(X)
         y = self._ensure_series(y, X.index)
         weight = self._check_sample_weight(sample_weight, len(X))
+        if weight is not None and not isinstance(
+            self.encoder_kwargs.get("smooth", 0.0), (int, float)
+        ):
+            raise ValueError('sample_weight needs a numeric encoder smooth, not "auto"')
 
         # Validate monotonic constraints
         self._validate_constraints(X)
@@ -879,9 +888,16 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
                 "sample_weight is not supported for multiclass targets or conditional=True"
             )
         self.sample_weight_used_ = weight is not None
-        self._fit_weight = None if weight is None else pd.Series(weight, index=X.index)
         w_rows = pd.Series(np.ones(len(X)) if weight is None else weight, index=X.index)
-        w_prior = float(np.average(y, weights=w_rows)) if weight is not None else 0.0
+        w_fit = None if weight is None else w_rows
+        w_prior = 0.0
+        if weight is not None:
+            w_events = float((w_rows * y).sum())
+            if not 0 < w_events < float(w_rows.sum()):
+                raise ValueError(
+                    "sample_weight must give positive weight to both events and non-events"
+                )
+            w_prior = w_events / float(w_rows.sum())
 
         # Update encoder_kwargs based on target type
         if is_continuous:
@@ -925,7 +941,7 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
         # Apply binning to numerical features
         X_processed = X.copy()
         for col in numerical_features:
-            X_processed[col] = self._bin_numerical_feature(X_processed, col, y)[col]
+            X_processed[col] = self._bin_numerical_feature(X_processed, col, y, w_fit)[col]
 
         # Handle multiclass targets with one-vs-rest approach
         if self.is_multiclass_target:
@@ -978,8 +994,12 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
                     bin_weight = count.astype(float)
                 else:  # Kish effective rows: (sum w)^2 / sum w^2 in each bin
                     bin_weight, n_rows = self._bin_weight_sums(X_processed[col], w_rows, categories)
-                good_counts = np.round(n_rows * (1 - event_rates)).astype(int)
-                bad_counts = np.round(n_rows * event_rates).astype(int)
+                if weight is None:
+                    good_counts = np.round(n_rows * (1 - event_rates)).astype(int)
+                    bad_counts = np.round(n_rows * event_rates).astype(int)
+                else:  # effective counts, kept fractional for the SEs and IV inference
+                    good_counts = n_rows * (1 - event_rates)
+                    bad_counts = n_rows * event_rates
 
                 # Calculate WOE standard errors for each category
                 woe_se = np.array(
@@ -1036,10 +1056,9 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
 
                 # Calculate feature-level statistics
                 self.feature_stats_[col] = self._calculate_feature_stats(
-                    col, X_processed, y, mapping_df
+                    col, X_processed, y, mapping_df, w_fit
                 )
 
-        self._fit_weight = None  # only needed while fitting
         self.is_fitted_ = True
         self.target_name_ = str(y.name) if y.name is not None else "target"
         if self.conditional:
@@ -1363,9 +1382,11 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
             out[col] = pd.Categorical(labels, categories=order, ordered=True)
         return out
 
-    def fit_transform(self, X: pd.DataFrame, y=None, **_fit_params) -> pd.DataFrame:
+    def fit_transform(
+        self, X: pd.DataFrame, y=None, sample_weight=None, **_fit_params
+    ) -> pd.DataFrame:
         """Fit and transform in one step."""
-        return self.fit(X, y).transform(X)
+        return self.fit(X, y, sample_weight=sample_weight).transform(X)
 
     def finetune(
         self,
@@ -2036,15 +2057,17 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
         )
         return numerical_features
 
-    def _bin_numerical_feature(self, X: pd.DataFrame, col: str, y: pd.Series) -> pd.DataFrame:
+    def _bin_numerical_feature(
+        self, X: pd.DataFrame, col: str, y: pd.Series, weight: Optional[pd.Series] = None
+    ) -> pd.DataFrame:
         """Bin a numerical feature at fit, keeping special codes out of the binning."""
         special = self._special_labels(col, X[col])
         is_special = special.notna()
         if not is_special.any():
-            return self._bin_numerical_values(X, col, y)
+            return self._bin_numerical_values(X, col, y, weight)
         masked = X.copy()
         masked.loc[is_special, col] = np.nan
-        binned = self._bin_numerical_values(masked, col, y)
+        binned = self._bin_numerical_values(masked, col, y, weight)
         binned[col] = binned[col].astype(object)
         binned.loc[is_special, col] = special[is_special]
         info = self.binning_info_[col]
@@ -2052,7 +2075,9 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
         info["special"] = int(is_special.sum())
         return binned
 
-    def _bin_numerical_values(self, X: pd.DataFrame, col: str, y: pd.Series) -> pd.DataFrame:
+    def _bin_numerical_values(
+        self, X: pd.DataFrame, col: str, y: pd.Series, weight: Optional[pd.Series] = None
+    ) -> pd.DataFrame:
         """Apply binning to a numerical feature and return the binned data.
 
         Supports both KBinsDiscretizer and decision tree-based binning.
@@ -2104,6 +2129,7 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
                 mask_missing,
                 X_fit,
                 bool(is_continuous),
+                weight,
             )
 
     def _bin_with_kbins(
@@ -2180,8 +2206,13 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
         mask_missing: pd.Series,
         X_fit: pd.DataFrame,
         is_continuous: bool = False,
+        weight: Optional[pd.Series] = None,
     ) -> pd.DataFrame:
-        """Apply decision tree-based binning to a numerical feature."""
+        """Apply decision tree-based binning to a numerical feature.
+
+        With weights, the tree is fitted with sample_weight; min_samples_leaf and
+        min_samples_split still count rows, not weight.
+        """
         # Select appropriate tree estimator based on target type
         # pylint: disable=redefined-outer-name
         if self.tree_estimator is None:
@@ -2205,12 +2236,20 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
 
         # Fit tree on non-missing data
         y_fit = y[~mask_missing] if mask_missing.any() else y
-        weight = getattr(self, "_fit_weight", None)
         if weight is None:
             tree.fit(X_fit, y_fit)
         else:
-            w_fit = weight[~mask_missing] if mask_missing.any() else weight
-            tree.fit(X_fit, y_fit, sample_weight=w_fit.to_numpy())
+            w_fit = (weight[~mask_missing] if mask_missing.any() else weight).to_numpy()
+            if w_fit.sum() <= 0:
+                raise ValueError(
+                    f"Column '{col}' has no positive sample_weight on non-missing rows"
+                )
+            if not has_fit_parameter(tree, "sample_weight"):
+                raise ValueError(
+                    "tree_estimator.fit() does not accept sample_weight; "
+                    "use an estimator that does, or fit without weights"
+                )
+            tree.fit(X_fit, y_fit, sample_weight=w_fit)
 
         # Extract split points from the tree
         split_points = self._extract_tree_splits(tree, col)
