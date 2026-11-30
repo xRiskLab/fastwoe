@@ -1,5 +1,17 @@
 # Changelog
 
+## Version 0.3.3 (unreleased)
+
+**Sample weights in FastWoe**
+
+### New Features
+
+- **`FastWoe.fit(X, y, sample_weight=...)`**: row weights. A row with target t and weight w counts as w * t of an event and w * (1 - t) of a non-event, so weights 2 give the same tables as duplicated rows. With a share target weighted by an amount, such as shortfall (unpaid / due) weighted by the amount due, each bin's WOE is ln(share of unpaid amount / share of paid amount) against the weighted prior. Tree binning, the prior, event rates, IV and Gini use the weights; kbins and FAISS binning still bin by rows. WOE standard errors, IV inference and WOE intervals use Kish's effective number of rows per bin: in a weighted fit's mapping, `good_count` and `bad_count` are these fractional effective counts and a `weight` column holds each bin's total weight. Tree binning's `min_samples_*` limits still count rows. The Somers' D standard error is NaN for weighted fits. `fit_transform()` takes `sample_weight` too. Needs a numeric encoder `smooth` (not "auto"); not supported for multiclass targets, `conditional=True` or `finetune()`.
+
+### Changes
+
+- **`JointWoe` passes `sample_weight` to its default FastWoe binner**, so tree bins are chosen on the weighted data. A custom `Binner` is still fitted on X and y alone. Weighted JointWoe fits with tree binning can get different bins than in 0.3.2.
+
 ## Version 0.3.2 (2026-11-23)
 
 **JointWoe; FAISS binning fix**

@@ -105,7 +105,7 @@ The joint table keeps the marginal ordering but is flatter, about half as steep:
 
 ### Soft targets
 
-`y` may be a proportion, such as another model's probabilities. JointWoe then fits the cross-entropy to it, which distills the model into a scorecard; the bins come from the default FastWoe, which accepts proportions too. A proportion per row with `sample_weight` is the same likelihood as the 0/1 rows it summarizes.
+`y` may be a proportion, such as another model's probabilities. JointWoe then fits the cross-entropy to it, which distills the model into a scorecard; the bins come from the default FastWoe, which accepts proportions too. A proportion per row with `sample_weight` is the same likelihood as the 0/1 rows it summarizes. The weights also reach the default FastWoe binner, so tree bins are chosen on the weighted data. With a share target weighted by an amount, such as shortfall (unpaid / due) weighted by the amount due, each bin's marginal WOE is ln(share of unpaid amount / share of paid amount).
 
 ## Standard errors
 

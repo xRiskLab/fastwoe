@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from .metrics import gini_contributions
     from .plots import plot_performance, visualize_woe
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
 __author__ = "xRiskLab"
 __email__ = "contact@xrisklab.ai"
 
