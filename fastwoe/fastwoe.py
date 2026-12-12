@@ -576,6 +576,11 @@ class FastWoe(PiecewiseWoeMixin, MulticlassWoeMixin, ConditionalWoeMixin):  # py
     def _calculate_woe_se(self, good_count: int, bad_count: int) -> float:
         """Calculate standard error of WOE using actual counts.
 
+        This is the standard error of the bin's log-odds, sqrt(1/good + 1/bad): the
+        prior log-odds is treated as known. That is the right error for the score
+        WOE + prior, as in predict_ci. For the WOE itself it is conservative, since
+        the prior is estimated from the same rows; see docs/woe_standard_errors.md.
+
         If either count is zero, estimate using a conservative rule-of-three
         for binomial log-odds variance.
 

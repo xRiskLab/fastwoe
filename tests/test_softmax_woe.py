@@ -638,3 +638,16 @@ def test_multiclass_intervals_cover_truth():
         covered += (ci[:, 0::2] <= truth) & (truth <= ci[:, 1::2])
     coverage = covered.mean() / reps
     assert 0.93 < coverage < 0.97, coverage
+
+
+def test_default_tolerance_converges():
+    """The default solver tolerance leaves no visible error in the weights."""
+    rng = np.random.default_rng(0)
+    a = rng.integers(0, 4, 2000)
+    b = (a + rng.integers(0, 3, 2000)) % 3
+    c = (a + b + rng.integers(0, 3, 2000)) % 3
+    X = pd.DataFrame({"a": a, "b": b, "c": c}).astype(str)
+    y = (rng.uniform(size=2000) < 0.1 + 0.08 * a + 0.1 * c).astype(int)
+    default = SoftmaxWoe().fit(X, y).transform(X)
+    tight = SoftmaxWoe(tol=1e-12).fit(X, y).transform(X)
+    np.testing.assert_allclose(default, tight, atol=1e-4)

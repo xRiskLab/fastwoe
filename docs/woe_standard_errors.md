@@ -20,8 +20,8 @@
 This document explains:
 
 - How **WOE** is a centered version of **log odds**
-- Why **WOE and log odds have the same standard error**
-- That **subtracting the prior log odds (a constant) does not affect variance**
+- Why **WOE and log odds have the same standard error when the prior log odds is treated as known**
+- How much smaller the standard error of WOE is **when the prior is estimated from the same data**
 - Includes a Python simulation to demonstrate this as well as comparison with logistic regression
 
 ---
@@ -89,14 +89,27 @@ Var(WOE₁) = Var(θ₁)
 ```
 
 > [!IMPORTANT]
-> **Why Standard Errors Are Identical**
+> **Why Standard Errors Are Identical for a Known Prior**
 >
 > Because subtracting a constant does not change variance:
 > ```math
 > Var(X - c) = Var(X)
 > ```
 >
-> The prior log odds `θ_prior` is a **fixed constant** calculated from the entire dataset. When we subtract this constant from the log odds to obtain WOE, the variability (and hence standard error) remains exactly the same.
+> Here the prior log odds `θ_prior` is treated as a **known constant**. Subtracting it from the log odds to obtain WOE then leaves the variability (and hence the standard error) exactly the same.
+
+### When the prior is estimated from the same data
+
+In practice `θ_prior` is calculated from the same rows, so it varies from sample to sample together with `θ₁`. WOE is the log of a ratio of two shares, `n₁₁/n_pos` and `n₁₀/n_neg`, and the delta method gives
+
+```math
+Var(WOE₁) = 1/n₁₁ - 1/n_pos + 1/n₁₀ - 1/n_neg
+```
+
+This is smaller than `1/n₁₁ + 1/n₁₀`, and the gap grows with the bin's share of the data. The standard error FastWoe reports (`woe_se`) is the one for a known prior:
+
+- For the **log odds of a bin**, `WOE₁ + θ_prior = θ₁`, it is the correct standard error. This is what `predict_ci` needs for a single feature.
+- For the **WOE itself**, it is conservative: the interval is somewhat too wide.
 
 ---
 
@@ -109,8 +122,10 @@ For two groups:
 ```
 
 ```math
-Var(β) = Var(WOE₁) + Var(WOE₀)
+Var(β) = Var(θ₁) + Var(θ₀)
 ```
+
+The prior cancels in the difference, so the two log odds variances add up whether or not the prior is known.
 
 ---
 
@@ -171,7 +186,7 @@ print(f"Empirical Variance (WOE): {variance_woe:.4f}")
 print(f"Difference: {abs(variance_log_odds - variance_woe):.4f}")
 ```
 
-**Results:** The results confirm that adding or subtracting a constant does not change the variance:
+**Results:** The simulation holds the prior at its true value, and confirms that adding or subtracting a constant does not change the variance:
 
 <table align="center">
 <tr><td><strong>Metric</strong></td><td><strong>Value</strong></td></tr>
@@ -180,7 +195,7 @@ print(f"Difference: {abs(variance_log_odds - variance_woe):.4f}")
 <tr><td>Difference</td><td>0.0000</td></tr>
 </table>
 
-This means that the centering of log-odds through WOE transformation does not affect the standard error.
+This means that centering the log odds on a known prior does not affect the standard error.
 
 ---
 
@@ -291,20 +306,33 @@ WOE(x=1) = ln(0.250/0.667) = ln(0.375) ≈ -0.981
 Base log odds = ln(40/30) = ln(4/3) ≈ 0.288
 ```
 
-### WOE Confidence Intervals
+### Log Odds Confidence Intervals from WOE
 
-Using WOE to calculate 95% confidence intervals:
+Adding the base log odds to WOE gives back the log odds of the group, with 95% confidence intervals
+`base log odds + WOE ± 1.96 × SE`. The upper limits are:
 
 ```math
-\mathrm{WOE}(x=0)_{95\%\ \mathrm{CI}} = 0.288 + (0.811 × 1.96 × 0.3651) ≈ 0.288 + 0.576 = 1.8143
+\mathrm{log\ odds}(x=0)_{\mathrm{upper}} = 0.288 + 0.811 + 1.96 × 0.3651 ≈ 1.099 + 0.716 = 1.814
 ```
 
 ```math
-\mathrm{WOE}(x=1)_{95\%\ \mathrm{CI}} = 0.288 + (-0.981 × 1.96 × 0.3873) ≈ 0.288 - 0.731 = 0.0659
+\mathrm{log\ odds}(x=1)_{\mathrm{upper}} = 0.288 - 0.981 + 1.96 × 0.3873 ≈ -0.693 + 0.759 = 0.066
 ```
 
 > [!NOTE]
-> Notice that these values correspond exactly to the intercept confidence intervals from the logistic regression outputs!
+> These are the upper limits of the intercept confidence intervals in the logistic regression outputs above (1.8143 and 0.0659).
+
+For the WOE itself, with the prior estimated from the same 70 rows:
+
+```math
+SE(WOE(x=0)) = √(1/30 - 1/40 + 1/10 - 1/30) = 0.2739
+```
+
+```math
+SE(WOE(x=1)) = √(1/10 - 1/40 + 1/20 - 1/30) = 0.3028
+```
+
+compared with 0.3651 and 0.3873 for the log odds. With only two bins, each holds a large share of the data, so the difference is large; with many bins it is small.
 
 ---
 
@@ -318,7 +346,7 @@ By understanding the properties of standard errors for WOE-transformed variables
 - **📈 Model Reliability**: Highlight areas where additional data might be needed
 
 > [!WARNING]
-> **Key Takeaway:** The centering operation in WOE transformation does not affect the uncertainty (standard error) of the estimates, making WOE a reliable transformation for feature engineering in machine learning and statistical modeling.
+> **Key Takeaway:** Centering on a known prior does not affect the uncertainty (standard error) of the estimates, and treating an estimated prior as known errs on the conservative side, making WOE a reliable transformation for feature engineering in machine learning and statistical modeling.
 
 ---
 

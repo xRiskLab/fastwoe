@@ -104,6 +104,9 @@ class SoftmaxWoe(_BinnedMixin, ClassifierMixin, TransformerMixin, BaseEstimator)
         weights and for the first feature in ``order``; the node models are not
         constrained, so a later feature's conditional weights need not be
         monotone.
+    tol : float, default=1e-6
+        Tolerance of each node's solver. Tighter than scikit-learn's default, which
+        left weights off by up to about 0.004.
 
     Attributes:
     ----------
@@ -142,6 +145,7 @@ class SoftmaxWoe(_BinnedMixin, ClassifierMixin, TransformerMixin, BaseEstimator)
         unseen: str = "warn",
         binning_kwargs: Optional[dict[str, Any]] = None,
         binner: Optional[Binner] = None,
+        tol: float = 1e-6,
     ):
         """Store the parameters as given; they are checked in fit (scikit-learn convention)."""
         self.order = order
@@ -151,6 +155,7 @@ class SoftmaxWoe(_BinnedMixin, ClassifierMixin, TransformerMixin, BaseEstimator)
         self.unseen = unseen
         self.binning_kwargs = binning_kwargs
         self.binner = binner
+        self.tol = tol
 
     def _check_params(self) -> None:
         """Validate the constructor parameters."""
@@ -274,7 +279,9 @@ class SoftmaxWoe(_BinnedMixin, ClassifierMixin, TransformerMixin, BaseEstimator)
                 # two fits identical, so every node is shrunk alike.
                 two_bins = len(np.unique(node_codes)) == 2
                 node_C = 2 * self.C if two_bins else self.C
-                node = LogisticRegression(C=node_C, max_iter=self.max_iter).fit(inputs, node_codes)
+                node = LogisticRegression(C=node_C, max_iter=self.max_iter, tol=self.tol).fit(
+                    inputs, node_codes
+                )
                 self.nodes_[(f, cls)] = node
                 self._node_C[(f, cls)] = node_C
         return self

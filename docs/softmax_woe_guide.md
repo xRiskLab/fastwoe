@@ -407,6 +407,7 @@ Unlike counted conditional WOE, where every order lands in the same cell and onl
 | `C` | 1.0 | Inverse L2 penalty of every node model |
 | `root_pseudo_count` | 0.5 | Pseudo-count per bin wherever shares are counted |
 | `max_iter` | 5000 | Iteration limit of each node's logistic regression |
+| `tol` | 1e-6 | Solver tolerance of each node's logistic regression |
 | `unseen` | `"warn"` | `"warn"`, `"prior"` or `"raise"` for categories absent at fit |
 | `binning_kwargs` | `None` | Keyword arguments for the FastWoe that bins numerical features |
 | `binner` | `None` | Any object with `fit(X, y)` and `transform(X)` that returns bins; FastWoe by default |

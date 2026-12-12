@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Bug Fixes
+
+- **`SoftmaxWoe` stopped its solver early.** The node models used scikit-learn's default tolerance, which left weights off by up to about 0.004. There is now a `tol` parameter, 1e-6 by default as in `JointWoe`; weights change in the third decimal. An unpenalized fit now agrees with Stata's `mlogit`.
+
+### Documentation
+
+- **`docs/woe_standard_errors.md`**: corrected the confidence interval formulas in section 6, which multiplied the WOE by the margin (the stated results were right), and added the standard error of WOE when the prior is estimated from the same data. `woe_se` itself is unchanged: it is the standard error of the bin's log-odds, and conservative for the WOE.
+
 ## Version 0.3.3 (2026-11-30)
 
 **Sample weights in FastWoe**
