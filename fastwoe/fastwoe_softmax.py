@@ -519,7 +519,7 @@ class SoftmaxWoe(_BinnedMixin, ClassifierMixin, TransformerMixin, BaseEstimator)
                 k = k_classes
                 se = np.sqrt((1 - 2 / k) * var + var.sum(axis=2, keepdims=True) / k**2)
             else:
-                se = np.sqrt(var + var[:, :, [ref]])
+                se = np.sqrt(var + var[:, :, [int(ref)]])
             return self._multiclass_frame(X, se, classes)
         logp = np.stack(self._class_log_probs(frame, codes, n), axis=1)  # rows x features x classes
         if ref is None:  # each feature's contribution to each class's softmax score
